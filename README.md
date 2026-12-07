@@ -6,9 +6,13 @@
 
 A make.fun **token-radar-01** entry: a radar that ranks pre-token protocols by the value their
 token would carry if it launched on the snapshot's own record, and gives every row a concrete
-farm plan. Model **radar-3.0**.
+farm plan. Model **radar-3.1**.
 
 ## Audit summary
+
+**In one line:** 198 pre-token protocols priced from 113 live peers — median
+leave-one-out error 1.35 vs 1.54 for a flat median, within-2× coverage 28% vs
+31% (the one metric this model loses), and 758 of 758 protocols accounted for.
 
 Method. Each pre-token protocol is valued at the market-cap/TVL multiple of
 its live peers: the geometric median multiple of its DeFiLlama category,

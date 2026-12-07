@@ -86,7 +86,12 @@
     }).join('');
     return '<div class="wrap"><table class="lead"><thead><tr><th>#</th><th class="l">Protocol</th><th class="l">Category</th><th>TVL</th><th>Implied value</th><th>Range (floor–ceiling)</th></tr></thead><tbody>' + body + '</tbody></table></div>' +
       '<p class="top5line">Top 5 of ' + D.board_size + ' ranked protocols — the full board is the last screen.</p>' +
-      '<p class="mutline">' + screened + ' screened out · ' + D.tokenised + ' already tokenised · every one of the ' + D.total_protocols + ' accounted for.</p>';
+      '<p class="mutline">' + screened + ' screened out · ' + D.tokenised + ' already tokenised · every one of the ' + D.total_protocols + ' accounted for.</p>' +
+      '<div class="startstrip">' +
+      '<div><span>Start here</span><b>' + esc(top[0].name) + ' — ' + usd(top[0].implied_value_usd) + ' implied, #1 of ' + D.board_size + '</b></div>' +
+      '<div><span>Honest check</span><b>' + D.farm_board.be_within_cap + ' of ' + D.farm_board.rows + ' rows break even at the suggested size</b></div>' +
+      '<div><span>How to farm it</span><b>For the position, not the yield — the plan is screen 2</b></div>' +
+      '</div>';
   }
 
   function boardView() {
@@ -188,8 +193,11 @@
       '<div class="card"><h4>Step 3 — Hold the position</h4><p>Weekly check; add one small interaction per week; do not chase new vaults.</p><div class="chips">' + chip('weekly') + chip('~$2 gas/wk') + '</div></div>' +
       '</div>';
     var boardctx = '<div class="boardctx"><b>' + D.farm_board.be_within_cap + ' of ' + D.farm_board.rows + '</b> rows break even at the suggested size — the nearest needs <b>' + (D.farm_board.nearest_be_usd / D.farm_board.nearest_cap_usd).toFixed(1) + '&times;</b> (' + esc(D.farm_board.nearest_name) + ': ' + usdFull(D.farm_board.nearest_be_usd) + ' against a ' + usdFull(D.farm_board.nearest_cap_usd) + ' plan). But <b>' + D.farm_board.finite_be + ' of ' + D.farm_board.rows + '</b> rows carry a finite break-even, and <b>' + D.farm_board.be_le_5000 + '</b> clear inside a ' + usdFull(5000) + ' bankroll.</div>';
+    var dodont = r.break_even_usd === null
+      ? '<div class="dodont"><span class="do">DO — farm it for the position</span><span class="dont">DON\'T — chase the yield, or chase new vaults</span></div>'
+      : '';
     return '<h2 class="dhead">' + esc(r.name) + (r.watchlist ? star : '') + ' — the farm plan</h2><div class="sub">' + esc(r.category || 'Uncategorised') + ' · TVL ' + usd(r.tvl_usd) + ' · implied ' + usd(r.implied_value_usd) + ' (range ' + usd(r.implied_floor) + '–' + usd(r.implied_ceiling) + ')</div>' +
-      verdict + cards + boardctx +
+      verdict + dodont + cards + boardctx +
       '<div class="kv">' +
       '<div><span>Implied value</span><b>' + usd(r.implied_value_usd) + '</b></div>' +
       '<div><span>TVL</span><b>' + usd(r.tvl_usd) + '</b></div>' +
@@ -278,6 +286,7 @@
       '<div class="cstat"><b>' + Math.exp(v.loo_model_median_abs_log_err).toFixed(1) + '&times; vs ' + Math.exp(v.loo_flat_median_abs_log_err).toFixed(1) + '&times;</b><span>typical miss</span></div>' +
       '<div class="cstat"><b>' + v.spearman_implied_vs_tvl.toFixed(2) + '</b><span>Spearman rank correlation</span></div>' +
       '</div>' +
+      '<p class="calibcall">Better centre, wider tails — printed honestly: this model wins on median error and loses on within-2&times; coverage.</p>' +
       '<div class="lgrow">' + legend + '</div>' +
       '<svg class="calib" viewBox="0 0 1200 475" role="img" aria-label="Scatter of ' + S.peers.length + ' priced peers, realised multiple against TVL, with category median segments">' + svg + '</svg>' +
       '<p class="caption">White diamonds: the board\'s top 10, plotted at the multiples this model assigned them — inside the same &times;' + envF.toFixed(2) + ' envelope the leave-one-out test measured. Within-2&times; coverage: ' + v.loo_model_within_2x_pct + '% model vs ' + v.loo_flat_within_2x_pct + '% flat — the one metric the flat median wins; we print it anyway.</p></div>';
@@ -324,6 +333,7 @@
     var verifyCount = D.rows.filter(function (r) { return r.verify_token; }).length;
     var mrNames = D.rows.filter(function (r) { return r.manual_review; }).map(function (r) { return '<b>' + esc(r.name) + '</b>'; }).join(' and ');
     var audit = '<div class="panelbox"><h2>Audit summary</h2>' +
+      '<p class="tldr"><b>In one line.</b> ' + D.board_size + ' pre-token protocols priced from ' + D.peers_used + ' live peers — median leave-one-out error ' + v.loo_model_median_abs_log_err.toFixed(2) + ' vs ' + v.loo_flat_median_abs_log_err.toFixed(2) + ' for a flat median, within-2&times; coverage ' + v.loo_model_within_2x_pct + '% vs ' + v.loo_flat_within_2x_pct + '% (the metric this model loses), ' + D.total_protocols + ' of ' + D.total_protocols + ' protocols accounted for.</p>' +
       '<p><b>Method.</b> Each pre-token protocol is valued at the market-cap/TVL multiple of its live peers: the geometric median multiple of its DeFiLlama category, shrunk toward the global median (0.186) with k = 2.08, then adjusted for growth, maturity, breadth and scale. Protocols in categories with too few priced peers fall back to the corroborated global median. Coverage is complete: all 758 protocols in the snapshot are accounted for — 416 already tokenised, 198 ranked, 144 screened out, 0 unaccounted — and every ranked value is priced against 113 live comparables.</p>' +
       '<p><b>Verification.</b> Leave-one-out over the 113 comparables: median absolute log error 1.35 for the model vs 1.54 for a flat global median (typical miss 3.9× vs 4.7×); rank correlation 0.86. The model does not win every metric: within-2× coverage is 28% vs 31% for the flat median.</p>' +
       '<p><b>Tried and rejected.</b> A pooled size-elasticity term (slope −0.20, 95% CI [−0.40, −0.01]) cut LOO median error to 1.16 but dropped within-2× coverage from 28% to 22% — sharper centre, fatter tails — so it was not shipped. An earlier "17% better than baseline" claim failed a paired bootstrap (4,000 resamples: 95% CI [−0.19, +0.34] includes zero) and was withdrawn.</p></div>';

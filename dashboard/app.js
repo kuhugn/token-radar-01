@@ -33,8 +33,7 @@
   function header() {
     return '<header class="top"><div class="brand"><h1>Token Launch <span class="rad">Radar</span></h1>' +
       '<p class="thesis-big">$' + (D.total_implied / 1e9).toFixed(2) + 'B of pre-token value, ranked.</p>' +
-      '<p>Pre-token protocols ranked by the value their token would carry if it launched on today\'s record. ' +
-      'Model <b>' + esc(D.model_version) + '</b> calibrates itself on this snapshot\'s own tokenised protocols; protocols whose token already trades sit in Live, never in the ranking.</p></div>' +
+      '<p>Pre-token protocols ranked by the value their token would carry if it launched.</p></div>' +
       '<div class="kpis">' +
       '<div class="kpi"><b>$' + (D.total_implied / 1e9).toFixed(2) + 'B</b><span>implied launch value, ' + D.board_size + ' protocols ranked</span></div>' +
       '<div class="kpi"><b>' + (D.total_protocols - D.unaccounted) + ' / ' + D.total_protocols + '</b><span>protocols accounted for — ' + D.unaccounted + ' unaccounted</span></div>' +
@@ -86,12 +85,7 @@
     }).join('');
     return '<div class="wrap"><table class="lead"><thead><tr><th>#</th><th class="l">Protocol</th><th class="l">Category</th><th>TVL</th><th>Implied value</th><th>Range (floor–ceiling)</th></tr></thead><tbody>' + body + '</tbody></table></div>' +
       '<p class="top5line">Top 5 of ' + D.board_size + ' ranked protocols — the full board is the last screen.</p>' +
-      '<p class="mutline">' + screened + ' screened out · ' + D.tokenised + ' already tokenised · every one of the ' + D.total_protocols + ' accounted for.</p>' +
-      '<div class="startstrip">' +
-      '<div><span>Start here</span><b>' + esc(top[0].name) + ' — ' + usd(top[0].implied_value_usd) + ' implied, #1 of ' + D.board_size + '</b></div>' +
-      '<div><span>Honest check</span><b>' + D.farm_board.be_within_cap + ' of ' + D.farm_board.rows + ' rows break even at the suggested size</b></div>' +
-      '<div><span>How to farm it</span><b>For the position, not the yield — the plan is screen 2</b></div>' +
-      '</div>';
+      '<p class="mutline">' + screened + ' screened out · ' + D.tokenised + ' already tokenised · every one of the ' + D.total_protocols + ' accounted for.</p>';
   }
 
   function boardView() {
@@ -134,8 +128,7 @@
       '<select id="chain">' + opts(chains, state.chain, 'All chains') + '</select>' +
       '<select id="tvl">' + tvlOpts + '</select>' +
       '<label class="chk"><input type="checkbox" id="wl"' + (state.wl ? ' checked' : '') + '> Watchlist only</label>' +
-      '<span class="count">' + rows.length + ' of ' + D.board_size + ' protocols · click a row for its farm plan</span>' +
-      '<span class="legend">EV = implied &times; launch priority — what to farm first, not what it is worth. Click a row for its full build-up, its range, and its farm plan with the break-even solved.</span></div>' +
+      '<span class="count">' + rows.length + ' of ' + D.board_size + ' protocols · click a row for its farm plan</span></div>' +
       '<div class="wrap"><table><thead><tr>' +
       th('rank', '#') + th('name', 'Protocol', 'l') + '<th class="l">Category</th>' +
       th('tvl', 'TVL') + th('mult', 'Mult') +
@@ -193,16 +186,8 @@
       '<div class="card"><h4>Step 3 — Hold the position</h4><p>Weekly check; add one small interaction per week; do not chase new vaults.</p><div class="chips">' + chip('weekly') + chip('~$2 gas/wk') + '</div></div>' +
       '</div>';
     var boardctx = '<div class="boardctx"><b>' + D.farm_board.be_within_cap + ' of ' + D.farm_board.rows + '</b> rows break even at the suggested size — the nearest needs <b>' + (D.farm_board.nearest_be_usd / D.farm_board.nearest_cap_usd).toFixed(1) + '&times;</b> (' + esc(D.farm_board.nearest_name) + ': ' + usdFull(D.farm_board.nearest_be_usd) + ' against a ' + usdFull(D.farm_board.nearest_cap_usd) + ' plan). But <b>' + D.farm_board.finite_be + ' of ' + D.farm_board.rows + '</b> rows carry a finite break-even, and <b>' + D.farm_board.be_le_5000 + '</b> clear inside a ' + usdFull(5000) + ' bankroll.</div>';
-    var dodont = r.break_even_usd === null
-      ? '<div class="dodont"><span class="do">DO — farm it for the position</span><span class="dont">DON\'T — chase the yield, or chase new vaults</span></div>'
-      : '';
     return '<h2 class="dhead">' + esc(r.name) + (r.watchlist ? star : '') + ' — the farm plan</h2><div class="sub">' + esc(r.category || 'Uncategorised') + ' · TVL ' + usd(r.tvl_usd) + ' · implied ' + usd(r.implied_value_usd) + ' (range ' + usd(r.implied_floor) + '–' + usd(r.implied_ceiling) + ')</div>' +
-      verdict + dodont + cards + boardctx +
-      '<div class="kv">' +
-      '<div><span>Implied value</span><b>' + usd(r.implied_value_usd) + '</b></div>' +
-      '<div><span>TVL</span><b>' + usd(r.tvl_usd) + '</b></div>' +
-      '<div><span>7d TVL change</span><b>' + pct(r.change_7d) + '</b></div>' +
-      '<div><span>Launch priority</span><b>' + r.p_launch + ' / 100</b></div></div>' +
+      verdict + cards + boardctx +
       '<h3 class="sec">How the value is built</h3><table class="wf">' + wf + '</table>' +
       '<h3 class="sec">Model flags</h3><div class="flags">' + flags + '</div>' +
       (r.verify_token ? '<p class="mut">One word of this protocol\'s name is a live token\'s symbol in the same snapshot — the screen cannot prove whether it already trades under that name. Verify before farming.</p>' : '') +
@@ -286,7 +271,6 @@
       '<div class="cstat"><b>' + Math.exp(v.loo_model_median_abs_log_err).toFixed(1) + '&times; vs ' + Math.exp(v.loo_flat_median_abs_log_err).toFixed(1) + '&times;</b><span>typical miss</span></div>' +
       '<div class="cstat"><b>' + v.spearman_implied_vs_tvl.toFixed(2) + '</b><span>Spearman rank correlation</span></div>' +
       '</div>' +
-      '<p class="calibcall">Better centre, wider tails — printed honestly: this model wins on median error and loses on within-2&times; coverage.</p>' +
       '<div class="lgrow">' + legend + '</div>' +
       '<svg class="calib" viewBox="0 0 1200 475" role="img" aria-label="Scatter of ' + S.peers.length + ' priced peers, realised multiple against TVL, with category median segments">' + svg + '</svg>' +
       '<p class="caption">White diamonds: the board\'s top 10, plotted at the multiples this model assigned them — inside the same &times;' + envF.toFixed(2) + ' envelope the leave-one-out test measured. Within-2&times; coverage: ' + v.loo_model_within_2x_pct + '% model vs ' + v.loo_flat_within_2x_pct + '% flat — the one metric the flat median wins; we print it anyway.</p></div>';

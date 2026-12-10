@@ -42,6 +42,8 @@ header.top{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;justify-con
 /* radar-3.2: 3.1 decision layer removed — fewer words, bigger type */
 .tldr{font-size:14.5px;color:var(--ink);background:var(--bg);border:1px solid var(--line2);border-left:3px solid var(--teal);border-radius:8px;padding:10px 14px}
 .kpi b{display:block;font-family:var(--mono);font-size:32px;font-weight:600}
+.kpi.wide b{font-size:25px;padding-top:5px}
+.benone{color:var(--mut)}
 .kpi span{font-size:12.5px;color:var(--mut)}
 table.lead td{padding:16px 10px}
 table.lead td.imp{font-size:18px}

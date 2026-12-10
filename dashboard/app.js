@@ -38,6 +38,7 @@
       '<div class="kpi"><b>$' + (D.total_implied / 1e9).toFixed(2) + 'B</b><span>implied launch value, ' + D.board_size + ' protocols ranked</span></div>' +
       '<div class="kpi"><b>' + (D.total_protocols - D.unaccounted) + ' / ' + D.total_protocols + '</b><span>protocols accounted for — ' + D.unaccounted + ' unaccounted</span></div>' +
       '<div class="kpi"><b>' + D.peers_used + '</b><span>live comps priced against</span></div>' +
+      '<div class="kpi wide"><b>' + D.validation.loo_model_median_abs_log_err.toFixed(2) + ' vs ' + D.validation.loo_flat_median_abs_log_err.toFixed(2) + '</b><span>median |log error|, leave-one-out — model vs flat median</span></div>' +
       '</div></header>';
   }
 
@@ -117,11 +118,12 @@
         '<td class="num">' + usd(r.tvl_usd) + '</td>' +
         '<td class="num">' + r.multiple.toFixed(2) + '&times;</td>' +
         '<td class="num imp">' + usd(r.implied_value_usd) + '</td>' +
-        '<td class="num ev">' + usd(r.ev_usd) + '</td></tr>';
+        '<td class="num ev">' + usd(r.ev_usd) + '</td>' +
+        '<td class="num">' + (r.break_even_usd === null ? '<span class="benone">none</span>' : usd(r.break_even_usd)) + '</td></tr>';
     }).join('');
     var screened = D.screened_category + D.screened_product_name + D.screened_exchange_name + D.screened_version;
     return '<h2 class="bandhead">The full board — all ' + D.board_size + ', ranked.</h2>' +
-      '<p class="covstrip"><b>' + D.board_size + ' ranked</b> · ' + screened + ' screened out · ' + D.tokenised + ' already tokenised · ' + D.unaccounted + ' unaccounted — ' + (D.total_protocols - D.unaccounted) + ' of ' + D.total_protocols + ' protocols in the snapshot.</p>' +
+      '<p class="covstrip"><b>' + D.board_size + ' ranked</b> · ' + screened + ' screened out · ' + D.tokenised + ' already tokenised · ' + D.unaccounted + ' unaccounted — ' + (D.total_protocols - D.unaccounted) + ' of ' + D.total_protocols + ' protocols in the snapshot. <b>' + D.farm_board.finite_be + ' of ' + D.farm_board.rows + '</b> rows carry a finite farm break-even — <b>' + D.farm_board.be_le_5000 + '</b> clear inside a ' + usdFull(5000) + ' bankroll.</p>' +
       '<div class="toolbar">' +
       '<input id="q" type="search" placeholder="Search name or slug" value="' + esc(state.q) + '">' +
       '<select id="cat">' + opts(cats, state.cat, 'All categories') + '</select>' +
@@ -132,7 +134,7 @@
       '<div class="wrap"><table><thead><tr>' +
       th('rank', '#') + th('name', 'Protocol', 'l') + '<th class="l">Category</th>' +
       th('tvl', 'TVL') + th('mult', 'Mult') +
-      th('imp', 'Implied value') + th('ev', 'EV') +
+      th('imp', 'Implied value') + th('ev', 'EV') + '<th>Break-even</th>' +
       '</tr></thead><tbody>' + body + '</tbody></table></div>' +
       '<p class="boardfoot">Snapshot ' + esc(D.as_of) + ' · multiples are category geometric medians shrunk to the global median (k = ' + D.shrinkage_k + ') · ranges are the peer band, not a promise.</p>';
   }

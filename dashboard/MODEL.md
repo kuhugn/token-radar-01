@@ -1,4 +1,4 @@
-# Token Launch Radar — model proof (radar-3.4, snapshot 2026-11-14)
+# Token Launch Radar — model proof (radar-3.5, snapshot 2026-11-14)
 
 Every figure derives from the sealed snapshot's own fields; no name is
 special-cased, one code path scores every row. Accounting, nothing dropped:

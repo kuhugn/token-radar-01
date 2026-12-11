@@ -126,12 +126,32 @@ footer{color:var(--dim);font-size:12px;margin-top:18px;border-top:1px solid var(
 
 /* radar-3.4: accounting headline, evidence strip, farm quantity */
 .brandline{font:12px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--mut)}
-.h1acct{font-size:30px;line-height:1.28;font-weight:650;margin:6px 0 2px;max-width:1240px}
-.h1acct b{color:var(--teal)}
-.evstrip{border:1px solid var(--line2);border-left:3px solid var(--teal);background:var(--panel);border-radius:8px;padding:10px 14px;font-size:13.5px;line-height:1.6;color:var(--mut);margin:12px 0 14px}
-.evstrip b{color:var(--ink)}
 .leadfoot{font-size:13.5px;color:var(--mut);line-height:1.6;margin:12px 0 0;max-width:1240px}
 .needs{font-family:var(--mono);font-weight:600}
 .needs.ng{color:var(--up)} .needs.na{color:var(--risk-md)} .needs.nr{color:var(--down)}
 .peerrule{font-size:13.5px;color:var(--mut);line-height:1.6;margin:10px 0 0}
 .peerchips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 2px}
+
+/* radar-3.5: KPI tiles, slim toolbar, farm filter */
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:10px 0 8px}
+.tile{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--teal);border-radius:var(--r);padding:9px 16px}
+.tile b{display:block;font-family:var(--mono);font-size:30px;font-weight:600;line-height:1.15}
+.tile b small{font-size:17px;color:var(--mut)}
+.tlab{display:block;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink);margin-top:3px}
+.tsub{display:block;font-size:12.5px;color:var(--mut);margin-top:2px}
+.slimbar{display:flex;align-items:center;gap:16px;flex-wrap:wrap;font-size:13.5px;color:var(--mut);margin:0 0 10px}
+.slimbar b{color:var(--ink)}
+.pager{display:inline-flex;gap:3px}
+.pg{background:var(--panel2);border:1px solid var(--line2);color:var(--mut);border-radius:6px;padding:2px 8px;font:12px var(--mono);cursor:pointer}
+.pg.on{background:var(--teal-dim);color:var(--teal);border-color:var(--teal)}
+.fbtn{margin-left:auto;background:var(--panel2);border:1px solid var(--line2);color:var(--ink);border-radius:999px;padding:5px 14px;font-size:13px;cursor:pointer}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor;margin-right:7px}
+.nsub{display:block;font-size:11px;color:var(--dim);font-family:var(--mono);margin-top:1px}
+.thsub{display:block;font-size:10.5px;font-weight:400;color:var(--dim);letter-spacing:.02em;text-transform:none}
+.fchips{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+.fchip-lab{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--teal)}
+.fchip{background:var(--teal-dim);border:1px solid var(--teal);color:var(--ink);border-radius:999px;padding:2px 11px;font-size:12.5px;font-family:var(--mono)}
+.fchip-count{font-size:13px;color:var(--mut)}
+table.lead td{padding-top:6px;padding-bottom:6px}
+.pgn{font:12px var(--mono);color:var(--mut);padding:2px 4px}
+.legend{font-size:12.5px}

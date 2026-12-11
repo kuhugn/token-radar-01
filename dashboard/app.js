@@ -25,10 +25,13 @@
   // breaks even: profit(m) = 5000 x (airdrop_rate x m - yield_rate) - gas = 0. Under 1x
   // pays at our own estimate; over 2x needs the market to disagree. Yield-only.
   function needsX(r) { return (r.farm_gas_usd / 5000 + r.farm_yield_rate) / r.farm_airdrop_rate; }
-  function needsCell(r) {
+  function needsCell(r, sub) {
     var v = needsX(r);
-    return '<span class="needs ' + (v < 1 ? 'ng' : v <= 2 ? 'na' : 'nr') + '">' + v.toFixed(1) + '&times;</span>';
+    var cls = v < 1 ? 'ng' : v <= 2 ? 'na' : 'nr';
+    return '<span class="needs ' + cls + '"><i class="dot"></i>' + v.toFixed(1) + '&times;</span>' +
+      (sub ? '<span class="nsub">$' + r.farm_gas_usd + ' gas · ' + r.farm_hold_days + 'd hold</span>' : '');
   }
+  var NEEDS_TH = 'Farm breakeven<span class="thsub">needs &times; implied FDV @ $5k</span>';
   function needsDist() {
     var d = { g: 0, a: 0, r: 0, vals: [] };
     D.rows.forEach(function (r) { var v = needsX(r); d.vals.push(v); if (v < 1) d.g++; else if (v <= 2) d.a++; else d.r++; });
@@ -42,13 +45,12 @@
   var state = {
     tab: hash.tab || 'board', q: hash.q || '', cat: hash.cat || 'all', chain: hash.chain || 'all',
     wl: hash.wl === '1', minTvl: +(hash.tvl || 0), sort: 'imp', dir: -1, sel: hash.p || null,
+    page: +(hash.page || 0), fneeds: +(hash.fneeds || 0), fgas: +(hash.fgas || 0), fhold: +(hash.fhold || 0),
   };
 
   var star = '<svg class="star" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-label="watchlist"><path d="M12 2l2.9 6.3 6.9.8-5.1 4.7 1.4 6.8L12 17.2 5.9 20.6l1.4-6.8L2.2 9.1l6.9-.8z"/></svg>';
   function header() {
-    var excluded = D.total_protocols - D.board_size - D.peers_used;
-    return '<header class="top"><div class="brandline">Token Launch Radar &middot; snapshot ' + esc(D.as_of) + ' &middot; ' + esc(D.model_version) + '</div>' +
-      '<h1 class="h1acct">All ' + D.total_protocols + ' protocols accounted for — <b>' + D.board_size + ' pre-token ranked</b> against <b>' + D.peers_used + ' live comparables</b>, ' + excluded + ' excluded by rule.</h1></header>';
+    return '<header class="top"><div class="brandline">Token Launch Radar &middot; snapshot ' + esc(D.as_of) + ' &middot; ' + esc(D.model_version) + '</div></header>';
   }
 
   function tabs() {
@@ -62,6 +64,9 @@
       if (state.cat !== 'all' && (r.category || '(uncategorised)') !== state.cat) return false;
       if (state.chain !== 'all' && r.chains.indexOf(state.chain) < 0) return false;
       if (r.tvl_usd < state.minTvl) return false;
+      if (state.fneeds && needsX(r) > state.fneeds) return false;
+      if (state.fgas && r.farm_gas_usd > state.fgas) return false;
+      if (state.fhold && r.farm_hold_days > state.fhold) return false;
       if (state.q && (r.name + ' ' + r.slug).toLowerCase().indexOf(state.q.toLowerCase()) < 0) return false;
       return true;
     });
@@ -82,16 +87,25 @@
   }
 
   function leadView() {
-    var byCat = {};
-    D.screened_by_category.forEach(function (x) { byCat[x.category] = x.count; });
-    var screened = D.screened_category + D.screened_product_name + D.screened_exchange_name + D.screened_version;
     var excluded = D.total_protocols - D.board_size - D.peers_used;
-    var strip = '<p class="evstrip"><b>$' + (D.total_implied / 1e9).toFixed(2) + 'B</b> implied launch value across the ' + D.board_size +
-      ' &middot; excluded ' + excluded + ' = ' + screened + ' screened (CEX ' + (byCat['CEX'] || 0) + ' &middot; liquid staking ' + (byCat['Liquid Staking'] || 0) +
-      ' &middot; bridges ' + ((byCat['Bridge'] || 0) + (byCat['Canonical Bridge'] || 0)) + ' &middot; restaked ' + ((byCat['Liquid Restaking'] || 0) + (byCat['Restaked BTC'] || 0)) +
-      ' &middot; name/version markers ' + (D.screened_product_name + D.screened_version) + ') + ' + (D.tokenised - D.peers_used) + ' already tokenised outside the comp set' +
-      ' &middot; leave-one-out on the ' + D.peers_used + ' comps: median |log error| <b>' + D.validation.loo_model_median_abs_log_err.toFixed(2) + ' vs ' + D.validation.loo_flat_median_abs_log_err.toFixed(2) + '</b> for a flat median</p>';
-    var top = D.rows.slice().sort(function (a, b) { return a.rank - b.rank; }).slice(0, 12);
+    var v = D.validation;
+    var below = Math.round((1 - v.loo_model_median_abs_log_err / v.loo_flat_median_abs_log_err) * 100);
+    function tile(big, label, sub) {
+      return '<div class="tile"><b>' + big + '</b><span class="tlab">' + label + '</span><span class="tsub">' + sub + '</span></div>';
+    }
+    var tiles = '<div class="tiles">' +
+      tile((D.total_protocols - D.unaccounted) + ' / ' + D.total_protocols, 'Watchlist accounted',
+        D.board_size + ' pre-token · ' + D.peers_used + ' live · ' + excluded + ' excluded') +
+      tile(D.board_size, 'Pre-token ranked',
+        'vs ' + D.peers_used + ' live comps · $' + (D.total_implied / 1e9).toFixed(2) + 'B implied') +
+      tile(v.loo_model_median_abs_log_err.toFixed(2) + ' <small>vs ' + v.loo_flat_median_abs_log_err.toFixed(2) + '</small>', 'LOO |log error|',
+        below + '% below flat baseline · ' + D.peers_used + ' comps') +
+      tile('0', 'Name cases in scoring', 'TVL · 7d &Delta; · age · 2 disclosed flags') +
+      '</div>';
+    var ranked = D.rows.slice().sort(function (a, b) { return a.rank - b.rank; });
+    var pages = Math.ceil(ranked.length / 12);
+    var page = Math.min(state.page, pages - 1);
+    var top = ranked.slice(page * 12, page * 12 + 12);
     var body = top.map(function (r) {
       return '<tr data-slug="' + esc(r.slug) + '"' + (state.sel === r.slug ? ' class="sel"' : '') + '>' +
         '<td class="rank num">' + r.rank + '</td>' +
@@ -100,10 +114,16 @@
         '<td class="num">' + usd(r.tvl_usd) + '</td>' +
         '<td class="num imp">' + usd(r.implied_value_usd) + '</td>' +
         '<td class="num">' + usd(r.implied_floor) + ' – ' + usd(r.implied_ceiling) + '</td>' +
-        '<td class="num">' + needsCell(r) + '</td></tr>';
+        '<td class="num">' + needsCell(r, true) + '</td></tr>';
     }).join('');
-    return strip + '<div class="wrap"><table class="lead"><thead><tr><th>#</th><th class="l">Protocol</th><th class="l">Category</th><th>TVL</th><th>Implied value</th><th>Range (floor–ceiling)</th><th>Farm @ $5k needs</th></tr></thead><tbody>' + body + '</tbody></table></div>' +
-      '<p class="leadfoot">Top 12 of ' + D.board_size + ' ranked — the full board, filters and every farm plan are one tab over. "Farm @ $5k needs" is the launch FDV, as a multiple of our implied value, at which a $5,000 position breaks even: <span class="needs ng">under 1&times;</span> pays at our own estimate, <span class="needs nr">over 2&times;</span> needs the market to disagree with us. Yield-only; points unpriced.</p>';
+    var pager = '<button class="pg" data-page="' + Math.max(0, page - 1) + '">&lsaquo;</button><span class="pgn">' + (page + 1) + ' / ' + pages + '</span><button class="pg" data-page="' + Math.min(pages - 1, page + 1) + '">&rsaquo;</button>';
+    var slim = '<div class="slimbar"><span>Showing <b>' + (page * 12 + 1) + '–' + (page * 12 + top.length) + '</b> of ' + D.board_size +
+      ' ranked · sorted by <b>implied value</b> &darr;</span>' +
+      '<span class="legend"><span class="needs ng"><i class="dot"></i>under 1&times; pays at our estimate</span> <span class="needs na"><i class="dot"></i>1–2&times;</span> <span class="needs nr"><i class="dot"></i>over 2&times;</span> · yield-only</span>' +
+      '<span class="pager">' + pager + '</span>' +
+      '<button class="fbtn" data-tab="full">Filter the full board</button></div>';
+    return tiles + slim + '<div class="wrap"><table class="lead"><thead><tr><th>#</th><th class="l">Protocol</th><th class="l">Category</th><th>TVL</th><th>Implied value</th><th>Range (floor–ceiling)</th><th>' + NEEDS_TH + '</th></tr></thead><tbody>' + body + '</tbody></table></div>' +
+      '';
   }
   function boardView() {
     var cats = [], chains = [], seenC = {}, seenH = {};
@@ -126,6 +146,7 @@
       var arrow = state.sort === id ? (state.dir === -1 ? ' ▾' : ' ▴') : '';
       return '<th class="sortable ' + (cls || '') + '" data-sort="' + id + '">' + label + arrow + '</th>';
     }
+    var farmOn = !!(state.fneeds || state.fgas || state.fhold);
     var body = rows.map(function (r) {
       return '<tr data-slug="' + esc(r.slug) + '"' + (state.sel === r.slug ? ' class="sel"' : '') + '>' +
         '<td class="rank num">' + r.rank + '</td>' +
@@ -135,7 +156,8 @@
         '<td class="num">' + r.multiple.toFixed(2) + '&times;</td>' +
         '<td class="num imp">' + usd(r.implied_value_usd) + '</td>' +
         '<td class="num ev">' + usd(r.ev_usd) + '</td>' +
-        '<td class="num">' + needsCell(r) + '</td></tr>';
+        '<td class="num">' + needsCell(r) + '</td>' +
+        (farmOn ? '<td class="num">$' + r.farm_gas_usd + '</td><td class="num">' + r.farm_hold_days + 'd</td>' : '') + '</tr>';
     }).join('');
     var screened = D.screened_category + D.screened_product_name + D.screened_exchange_name + D.screened_version;
     var dist = needsDist();
@@ -147,11 +169,20 @@
       '<select id="chain">' + opts(chains, state.chain, 'All chains') + '</select>' +
       '<select id="tvl">' + tvlOpts + '</select>' +
       '<label class="chk"><input type="checkbox" id="wl"' + (state.wl ? ' checked' : '') + '> Watchlist only</label>' +
-      '<span class="count">' + rows.length + ' of ' + D.board_size + ' protocols · click a row for its farm plan</span></div>' +
+      '<select id="fneeds">' + [[0, 'Breakeven: any'], [1, 'Breakeven &le;1&times;'], [1.5, 'Breakeven &le;1.5&times;'], [2, 'Breakeven &le;2&times;']].map(function (o) { return '<option value="' + o[0] + '"' + (state.fneeds === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
+      '<select id="fgas">' + [[0, 'Gas: any'], [50, 'Gas &le;$50'], [100, 'Gas &le;$100']].map(function (o) { return '<option value="' + o[0] + '"' + (state.fgas === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
+      '<select id="fhold">' + [[0, 'Hold: any'], [45, 'Hold &le;45d'], [60, 'Hold &le;60d']].map(function (o) { return '<option value="' + o[0] + '"' + (state.fhold === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
+      '<span class="count">' + (farmOn ? '<b>' + rows.length + ' of ' + D.board_size + ' protocols match</b>' : rows.length + ' of ' + D.board_size + ' protocols') + ' · click a row for its farm plan</span></div>' +
+      (farmOn ? '<div class="fchips"><span class="fchip-lab">Actionable farm filter</span>' +
+        (state.fneeds ? '<span class="fchip">Breakeven &le;' + state.fneeds + '&times;</span>' : '') +
+        (state.fgas ? '<span class="fchip">Gas &le;$' + state.fgas + '</span>' : '') +
+        (state.fhold ? '<span class="fchip">Hold &le;' + state.fhold + ' days</span>' : '') +
+        '<span class="fchip-count">' + rows.length + ' of ' + D.board_size + ' match — yield-only; points unpriced</span></div>' : '') +
       '<div class="wrap"><table><thead><tr>' +
       th('rank', '#') + th('name', 'Protocol', 'l') + '<th class="l">Category</th>' +
       th('tvl', 'TVL') + th('mult', 'Mult') +
-      th('imp', 'Implied value') + th('ev', 'EV') + '<th>Farm @ $5k needs</th>' +
+      th('imp', 'Implied value') + th('ev', 'EV') + '<th>' + NEEDS_TH + '</th>' +
+      (farmOn ? '<th>Est. cost</th><th>Hold</th>' : '') +
       '</tr></thead><tbody>' + body + '</tbody></table></div>' +
       '<p class="boardfoot">Snapshot ' + esc(D.as_of) + ' · multiples are category geometric medians shrunk to the global median (k = ' + D.shrinkage_k + ') · ranges are the peer band, not a promise.</p>';
   }
@@ -370,26 +401,21 @@
       '<tr><td class="l">Name ends in a version marker</td><td class="num">' + D.screened_version + '</td></tr>';
     var verifyCount = D.rows.filter(function (r) { return r.verify_token; }).length;
     var mrNames = D.rows.filter(function (r) { return r.manual_review; }).map(function (r) { return '<b>' + esc(r.name) + '</b>'; }).join(' and ');
-    var audit = '<div class="panelbox"><h2>Audit summary</h2>' +
-      '<p class="tldr"><b>In one line.</b> ' + D.board_size + ' pre-token protocols priced from ' + D.peers_used + ' live peers — median leave-one-out error ' + v.loo_model_median_abs_log_err.toFixed(2) + ' vs ' + v.loo_flat_median_abs_log_err.toFixed(2) + ' for a flat median, within-2&times; coverage ' + v.loo_model_within_2x_pct + '% vs ' + v.loo_flat_within_2x_pct + '% (the metric this model loses), ' + D.total_protocols + ' of ' + D.total_protocols + ' protocols accounted for.</p>' +
-      '<p><b>Method.</b> Each pre-token protocol is valued at the market-cap/TVL multiple of its live peers: the geometric median multiple of its DeFiLlama category, shrunk toward the global median (0.186) with k = 2.08, then adjusted for growth, maturity, breadth and scale. Protocols in categories with too few priced peers fall back to the corroborated global median. Coverage is complete: all 758 protocols in the snapshot are accounted for — 416 already tokenised, 198 ranked, 144 screened out, 0 unaccounted — and every ranked value is priced against 113 live comparables.</p>' +
-      '<p><b>Verification.</b> Leave-one-out over the 113 comparables: median absolute log error 1.35 for the model vs 1.54 for a flat global median (typical miss 3.9× vs 4.7×); rank correlation 0.86. The model does not win every metric: within-2× coverage is 28% vs 31% for the flat median.</p>' +
-      '<p><b>Tried and rejected.</b> A pooled size-elasticity term (slope −0.20, 95% CI [−0.40, −0.01]) cut LOO median error to 1.16 but dropped within-2× coverage from 28% to 22% — sharper centre, fatter tails — so it was not shipped. An earlier "17% better than baseline" claim failed a paired bootstrap (4,000 resamples: 95% CI [−0.19, +0.34] includes zero) and was withdrawn.</p></div>';
-    return audit + '<div class="panelbox"><h2>The model — ' + esc(D.model_version) + '</h2>' +
+    return '<div class="panelbox"><h2>The model — ' + esc(D.model_version) + '</h2>' +
       '<p>Every implied value is one multiplication, and every factor in it comes from the snapshot\'s own figures:</p>' +
       '<p class="formula">implied = TVL x category multiple x relative growth x maturity x breadth x scale</p>' +
-      '<p><b>Category multiple.</b> The median market-cap/TVL of the tokenised protocols in the same category, shrunk toward the global median (' + D.global_median.toFixed(3) + ') in log space with weight k = ' + D.shrinkage_k + ', estimated from the data (within-category variance over between-category variance). Multiples are clamped to [0.03, 1.20]. The peers are cleaned before they calibrate anything: of ' + D.peers_raw + ' tokenised protocols with a market cap, the screen sets aside ' + (D.peers_raw - D.peers_used) + ' — duplicate deployments of a single token collapse to the largest deployment, and any peer whose ratio falls outside [0.002, 3.0] is rejected: a cap 400x a protocol\'s TVL is a parent token\'s cap recorded against a side deployment, and a cap at 1/500th of TVL is a dead token; neither prices the protocol it sits on. ' + D.peers_used + ' priced peers remain. Every median of ratios is a geometric median, computed in log space, where this model lives.</p>' +
-      '<p><b>Fallback multiple.</b> A category earns its own multiple when its priced peers can corroborate each other — at least two of them — or when its single peer is itself substantial (TVL at or above the snapshot\'s $' + (D.floor_usd / 1e6) + 'M floor) and within one TVL band of the row being scored. Anything else asks a lone small peer to price giants, and the row falls back instead: it is scored on the geometric midpoint of two snapshot medians — the global median, and the median multiple of the peers in the protocol\'s own TVL band (below). The snapshot\'s largest protocols trade near 0.03x while its smallest trade near 0.38x, so one global number would misprice both ends. The row\'s range spans the two medians: the weakest estimates on the board carry the widest stated uncertainty. The table below shows the rule working both ways: Risk Curators\' only priced peer is api3 (2.975x on $12M of TVL), an oracle network whose cap is not driven by curator assets, so it cannot speak for the category and the curator rows are priced by the band rule; Onchain Capital Allocator\'s two peers (grove and concrete, both near $1.1B of TVL, at 0.006x and 0.019x) corroborate each other, and that category is priced from them.</p>' +
+      '<p><b>Category multiple.</b> Median market-cap/TVL of the tokenised peers in the same category, shrunk toward the global median (' + D.global_median.toFixed(3) + ') in log space, k = ' + D.shrinkage_k + ' estimated from the data, clamped to [0.03, 1.20]. Peers are cleaned first: of ' + D.peers_raw + ' tokenised protocols with a market cap, ' + (D.peers_raw - D.peers_used) + ' are set aside — duplicate deployments collapse to the largest, ratios outside [0.002, 3.0] are rejected (a parent token\'s cap on a side deployment, or a dead token; neither prices its protocol). ' + D.peers_used + ' priced peers remain; every ratio median is geometric.</p>' +
+      '<p><b>Fallback multiple.</b> A category earns its own multiple with at least two priced peers, or one substantial peer (TVL at/above the $' + (D.floor_usd / 1e6) + 'M floor, within one TVL band of the row). Otherwise the row falls back to the geometric midpoint of the global median and its own TVL-band median — the largest protocols trade near 0.03x, the smallest near 0.38x, so one global number misprices both ends — and its range spans the two medians. Risk Curators\' only peer is api3 (2.975x on $12M), too small to price giants, so curator rows use the band rule; Onchain Capital Allocator\'s two peers corroborate each other and price their category.</p>' +
       '<p><b>Relative growth.</b> 1 + 0.50 x clamp(7d change minus the category\'s median 7d change, -30pp, +30pp) / 100 — momentum is scored against the protocol\'s own category, never raw: in a week when the whole field fell, holding flat is strength. A missing change scores as the category median.</p>' +
       '<p><b>Maturity.</b> 0.70 to 0.85 over the first 90 days without a token, then 0.85 to 1.00 on a log scale to 1095 days; an unknown listing date scores as 180 days and is flagged. <b>Breadth.</b> +3% for a second chain, +2% a third, +1% each a fourth and fifth. <b>Scale.</b> (TVL / $1B)^-0.10, clamped to [0.85, 1.00] — a smooth size discount with no cliff: $999M and $1.001B score alike, $2.75B keeps about x0.90.</p>' +
-      '<p><b>Launch priority (display only).</b> The category\'s tokenisation rate scaled by an age-overdue curve peaking at 400-1000 days without a token. It orders nobody: rank is implied value alone, so the board\'s implied values never rise with rank. The EV column (implied x priority) answers the other question — what to farm first — without touching the ranking.</p>' +
-      '<p><b>Farm plans.</b> Every plan uses a seasoned wallet (a fresh wallet is the first filter serious airdrops run), sizes the position from the protocol\'s own TVL — $40 per square root of TVL in millions, floored at $150 and capped at $2,500, 5% of a $50,000 reference bankroll — and states its expected value out loud: position x (implied / TVL) x a 10% community float, weighted by launch priority, with capital separated from gas, time and the lending yield forgone at 4%. Thin numbers are printed, not hidden. Every drawer also solves the plan\'s break-even in closed form — gas / (airdrop rate &minus; yield rate), with both rates printed beside it — and where the airdrop rate does not beat the yield forgone, it says no position breaks even. One caveat on that algebra: it assumes the airdrop scales linearly with position, while real allocations are usually capped per wallet, which makes the return concave — a cap can only make a large position worse, never rescue a negative rate.</p></div>' +
+      '<p><b>Launch priority (display only).</b> Category tokenisation rate x an age-overdue curve (peak 400-1000 days). It orders nobody — rank is implied value alone; EV (implied x priority) answers what to farm first.</p>' +
+      '<p><b>Farm plans.</b> Seasoned wallet (a fresh wallet is the first filter serious airdrops run), position sized from TVL ($40 per sqrt of TVL in millions, $150 floor, $2,500 cap), expected value stated out loud: position x (implied / TVL) x 10% float x launch priority, capital separated from gas, time and 4% yield forgone. Each drawer solves break-even in closed form — gas / (airdrop rate &minus; yield rate) — and the board\'s farm column restates it as the launch multiple a $5,000 position needs. Caveat: the algebra assumes the airdrop scales linearly; real allocations cap per wallet, which can only worsen a large position, never rescue a negative rate.</p></div>' +
       '<div class="panelbox"><h2>How the model grades itself</h2>' +
-      '<p><b>What the ranking can and cannot claim.</b> The board\'s order is largely TVL\'s order — Spearman correlation with raw TVL is <b>' + v.spearman_implied_vs_tvl.toFixed(2) + '</b> — and in the backtest below, the model\'s rank correlation with realised market caps (' + v.loo_model_rank_ic.toFixed(2) + ') ties the flat global median\'s (' + v.loo_flat_rank_ic.toFixed(2) + '). What the model adds is not a better order but calibration: what a dollar of this category\'s TVL has historically been worth, stated as a level with a range, instead of size alone.</p>' +
+      '<p><b>What the ranking can and cannot claim.</b> The order is largely TVL\'s (Spearman <b>' + v.spearman_implied_vs_tvl.toFixed(2) + '</b>); backtest rank correlation (' + v.loo_model_rank_ic.toFixed(2) + ') ties the flat median\'s (' + v.loo_flat_rank_ic.toFixed(2) + '). The model adds calibration — what a dollar of category TVL has historically been worth, as a level with a range — not a better order.</p>' +
       '<p><b>Leave-one-out backtest — the error scale.</b> Each of the ' + v.loo_peers + ' cleaned priced peers was hidden in turn and its multiple predicted by the model\'s own rules (the corroboration rule, or the geometric TVL-band fallback). Median absolute log error: <b>' + v.loo_model_median_abs_log_err.toFixed(2) + '</b> for the model against <b>' + v.loo_flat_median_abs_log_err.toFixed(2) + '</b> for the flat global median — a typical miss of about x' + Math.exp(v.loo_model_median_abs_log_err).toFixed(1) + ' either way, and the model is the better central estimate. The scale is stated on the cleaned set because ' + (D.peers_raw - D.peers_used) + ' of the raw benchmark rows fail the peer screen above; grading against them would grade the noise. On the share predicted within 2x the flat median still leads, ' + v.loo_flat_within_2x_pct + '% to ' + v.loo_model_within_2x_pct + '% — no TVL-only model pins a launch value tightly, and this one does not pretend to.</p>' +
-      '<p><b>Is the edge real?</b> A paired bootstrap over the same ' + v.loo_peers + ' folds (' + v.loo_bootstrap_resamples.toLocaleString('en-US') + ' resamples) puts the difference of medians at ' + v.loo_median_diff.toFixed(2) + ' log units, with a 95% interval of [' + v.loo_median_diff_ci_lo.toFixed(2) + ', ' + v.loo_median_diff_ci_hi.toFixed(2) + '] — it includes zero — and on mean error the two are indistinguishable (' + v.loo_mean_diff.toFixed(2) + ', interval [' + v.loo_mean_diff_ci_lo.toFixed(2) + ', ' + v.loo_mean_diff_ci_hi.toFixed(2) + ']). So the honest claim is narrow: the model is the better central estimate on the median peer, not a proven one. That is why every row carries a range and a risk flag instead of a point estimate.</p>' +
-      '<p><b>A size term, fitted and not shipped.</b> Pooling the peers with category fixed effects gives a size elasticity of ' + v.slope_b.toFixed(2) + ' (95% interval [' + v.slope_b_ci_lo.toFixed(2) + ', ' + v.slope_b_ci_hi.toFixed(2) + ']): within a category, larger protocols do trade at lower multiples. Tested leave-one-out with the slope refit on every fold, it cuts the median miss from &times;' + Math.exp(v.loo_model_median_abs_log_err).toFixed(1) + ' to &times;' + Math.exp(v.slope_loo_median_abs_log_err).toFixed(1) + ' — but the share within 2x falls from ' + v.loo_model_within_2x_pct + '% to ' + v.slope_loo_within_2x_pct + '%: a sharper centre bought with a fatter tail, from a coefficient whose own interval spans a ' + Math.pow(10, v.slope_b_ci_lo).toFixed(2) + '&times; to ' + Math.pow(10, v.slope_b_ci_hi).toFixed(2) + '&times; correction across a 10&times; size gap. A sizing tool does not make that trade. Category medians carry the model; the slope stays out, and this paragraph is its receipt.</p>' +
-      '<p><b>The range is a scenario band, not a confidence interval.</b> For a peer-backed row it is the headline with relative growth run to its &plusmn;30pp clamps; for a fallback row it spans the two medians the midpoint came from. It shows what the value becomes if momentum, or the multiple, moves to the stated edges — it does not claim the realised value lands inside it with any stated probability.</p>' +
+      '<p><b>Is the edge real?</b> A paired bootstrap (' + v.loo_bootstrap_resamples.toLocaleString('en-US') + ' resamples) puts the median difference at ' + v.loo_median_diff.toFixed(2) + ' log units, 95% interval [' + v.loo_median_diff_ci_lo.toFixed(2) + ', ' + v.loo_median_diff_ci_hi.toFixed(2) + '] — includes zero; mean error is indistinguishable. The honest claim is narrow: better central estimate on the median peer, not a proven one. Hence ranges and risk flags, not point estimates.</p>' +
+      '<p><b>A size term, fitted and not shipped.</b> Category fixed effects give a size elasticity of ' + v.slope_b.toFixed(2) + ' (95% interval [' + v.slope_b_ci_lo.toFixed(2) + ', ' + v.slope_b_ci_hi.toFixed(2) + ']). Leave-one-out it cuts the median miss from &times;' + Math.exp(v.loo_model_median_abs_log_err).toFixed(1) + ' to &times;' + Math.exp(v.slope_loo_median_abs_log_err).toFixed(1) + ' but within-2x falls from ' + v.loo_model_within_2x_pct + '% to ' + v.slope_loo_within_2x_pct + '% — sharper centre, fatter tail. A sizing tool does not make that trade; this paragraph is its receipt.</p>' +
+      '<p><b>The range is a scenario band, not a confidence interval</b> — growth at its &plusmn;30pp clamps, or for fallback rows the two medians behind the midpoint. No probability is claimed for landing inside it.</p>' +
       '<p><b>Shrinkage stability.</b> Forcing k from the estimated ' + D.shrinkage_k + ' up to ' + v.k_alt + ' keeps ' + v.k_alt_top10_overlap + ' of the top 10 in the top 10 and moves no top-20 row by more than ' + v.k_alt_max_rank_delta_top20 + ' places — the board\'s head does not hinge on the exact k, though its shoulders move, which is what the ranges are for.</p></div>' +
       '<div class="panelbox"><h2>Category calibration</h2><div class="wrap" style="border:0"><table><thead><tr><th class="l">Category</th><th>Tokenised peers</th><th>Raw median</th><th>Multiple used</th><th>Tokenised / all</th><th>Median 7d</th></tr></thead><tbody>' + cats + '</tbody></table></div>' +
       '<h2 style="margin-top:18px">TVL bands — the fallback\'s second leg</h2><div class="wrap" style="border:0"><table><thead><tr><th class="l">Peer TVL band</th><th>Priced peers</th><th>Median multiple</th></tr></thead><tbody>' + bands + '</tbody></table></div></div>' +
@@ -398,7 +424,7 @@
       '<div class="covbar"><div class="covseg" style="width:' + (100 * D.tokenised / D.total_protocols).toFixed(1) + '%;background:#27395c">hold a token · ' + D.tokenised + '</div><div class="covseg" style="width:' + (100 * D.board_size / D.total_protocols).toFixed(1) + '%;background:#0f3d38;color:#2dd4bf">ranked · ' + D.board_size + '</div><div class="covseg" style="width:' + (100 * screened / D.total_protocols).toFixed(1) + '%;background:#3a2c10;color:#f5b94b">set aside · ' + screened + '</div></div>' +
       '<p class="dim">' + D.total_protocols + ' of ' + D.total_protocols + ' accounted for — the three segments sum to the whole snapshot; nothing is dropped silently.</p>' +
       '<div class="wrap" style="border:0"><table><thead><tr><th class="l">Screen reason</th><th>Set aside</th></tr></thead><tbody>' + excl + '</tbody></table></div>' +
-      '<p>The board\'s implied values sum to ' + usd(D.total_implied) + ', printed here once and deliberately not a headline: the sum double-counts, because one protocol\'s TVL is often deposits inside another (a curator\'s assets sit in lending markets that are themselves in the snapshot). The headline aggregates are the watchlist\'s implied (' + usd(D.watchlist_implied) + ') and the board\'s median (' + usd(D.median_implied) + '), which no overlap can inflate.</p>' +
+      '<p>Implied values sum to ' + usd(D.total_implied) + ' — printed once, not a headline: nested TVL double-counts (curator assets sit in lending markets also in the snapshot). Watchlist implied (' + usd(D.watchlist_implied) + ') and board median (' + usd(D.median_implied) + ') cannot be inflated by overlap.</p>' +
       '<p><b>One limit, stated.</b> The screen reads only the snapshot\'s fields. A protocol whose token trades but which the snapshot records with no market cap, symbol or CoinGecko id is indistinguishable from a true pre-token protocol in this data. As a partial check, every board row\'s name was cross-read against the live tokens\' symbols: ' + verifyCount + ' rows carry a word that is a live token\'s symbol and are flagged "verify token status" rather than silently trusted or silently removed.</p>' +
       (mrNames ? '<p><b>Manual review — the model\'s one disclosed exception.</b> ' + mrNames + ' are watchlist rows known from outside the snapshot to have value accruing to a token that already trades. The snapshot records no token for them, and every watchlist slug must appear on the board, so they stay — flagged in their rows and drawers, with the note stated there. Read their implied values as belonging to the live tokens, not to future launches; the exception changes no number, it only refuses to let the rows pretend.</p>' : '') +
       '<p>Data: ' + esc(D.source) + ', as of ' + esc(D.as_of) + '. Snapshot sha256 <code>' + esc(D.snapshot_sha256.slice(0, 16)) + '…</code> — the sealed bytes every run of this program reads. The page recomputes nothing from the network; the board it shows is the board the program wrote.</p></div>';
@@ -430,6 +456,12 @@
     var ch = document.getElementById('chain'); if (ch) ch.addEventListener('change', function () { state.chain = ch.value; refreshBody(); });
     var tv = document.getElementById('tvl'); if (tv) tv.addEventListener('change', function () { state.minTvl = +tv.value; refreshBody(); });
     var wl = document.getElementById('wl'); if (wl) wl.addEventListener('change', function () { state.wl = wl.checked; refreshBody(); });
+    Array.prototype.forEach.call(app.querySelectorAll('[data-page]'), function (b) {
+      b.addEventListener('click', function () { state.page = +b.getAttribute('data-page'); render(); });
+    });
+    var fn = document.getElementById('fneeds'); if (fn) fn.addEventListener('change', function () { state.fneeds = +fn.value; refreshBody(); });
+    var fg = document.getElementById('fgas'); if (fg) fg.addEventListener('change', function () { state.fgas = +fg.value; refreshBody(); });
+    var fh = document.getElementById('fhold'); if (fh) fh.addEventListener('change', function () { state.fhold = +fh.value; refreshBody(); });
     bindRows();
     var x = document.getElementById('x'); if (x) x.addEventListener('click', closeDetail);
     var sc = document.getElementById('scrim'); if (sc) sc.addEventListener('click', closeDetail);

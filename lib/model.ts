@@ -86,7 +86,7 @@ export interface Snapshot {
   watchlist: string[];
 }
 
-export const MODEL_VERSION = 'radar-3.3';
+export const MODEL_VERSION = 'radar-3.4';
 
 /** The model's constants, stated on the dashboard's Methodology view. */
 export const MODEL = {

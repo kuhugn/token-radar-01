@@ -21,6 +21,21 @@
   function sig3(x) { return String(parseFloat((x * 100).toPrecision(3))) + '%'; }
   function age(d) { return d === null ? 'unknown' : d >= 365 ? (d / 365).toFixed(1) + 'y' : d + 'd'; }
   function x2(n) { return 'x' + n.toFixed(2); }
+  // Farm quantity: launch FDV as a multiple of implied value at which a $5,000 position
+  // breaks even: profit(m) = 5000 x (airdrop_rate x m - yield_rate) - gas = 0. Under 1x
+  // pays at our own estimate; over 2x needs the market to disagree. Yield-only.
+  function needsX(r) { return (r.farm_gas_usd / 5000 + r.farm_yield_rate) / r.farm_airdrop_rate; }
+  function needsCell(r) {
+    var v = needsX(r);
+    return '<span class="needs ' + (v < 1 ? 'ng' : v <= 2 ? 'na' : 'nr') + '">' + v.toFixed(1) + '&times;</span>';
+  }
+  function needsDist() {
+    var d = { g: 0, a: 0, r: 0, vals: [] };
+    D.rows.forEach(function (r) { var v = needsX(r); d.vals.push(v); if (v < 1) d.g++; else if (v <= 2) d.a++; else d.r++; });
+    d.vals.sort(function (x, y) { return x - y; });
+    d.median = d.vals[Math.floor(d.vals.length / 2)];
+    return d;
+  }
 
   var hash = {};
   location.hash.replace(/[#&]+([^=&]+)=([^&]*)/g, function (m, k, v) { hash[k] = decodeURIComponent(v); });
@@ -31,15 +46,9 @@
 
   var star = '<svg class="star" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-label="watchlist"><path d="M12 2l2.9 6.3 6.9.8-5.1 4.7 1.4 6.8L12 17.2 5.9 20.6l1.4-6.8L2.2 9.1l6.9-.8z"/></svg>';
   function header() {
-    return '<header class="top"><div class="brand"><h1>Token Launch <span class="rad">Radar</span></h1>' +
-      '<p class="thesis-big">$' + (D.total_implied / 1e9).toFixed(2) + 'B of pre-token value, ranked.</p>' +
-      '<p>Pre-token protocols ranked by the value their token would carry if it launched.</p></div>' +
-      '<div class="kpis">' +
-      '<div class="kpi"><b>$' + (D.total_implied / 1e9).toFixed(2) + 'B</b><span>implied launch value, ' + D.board_size + ' protocols ranked</span></div>' +
-      '<div class="kpi"><b>' + (D.total_protocols - D.unaccounted) + ' / ' + D.total_protocols + '</b><span>protocols accounted for — ' + D.unaccounted + ' unaccounted</span></div>' +
-      '<div class="kpi"><b>' + D.peers_used + '</b><span>live comps priced against</span></div>' +
-      '<div class="kpi wide"><b>' + D.validation.loo_model_median_abs_log_err.toFixed(2) + ' vs ' + D.validation.loo_flat_median_abs_log_err.toFixed(2) + '</b><span>median |log error|, leave-one-out — model vs flat median</span></div>' +
-      '</div></header>';
+    var excluded = D.total_protocols - D.board_size - D.peers_used;
+    return '<header class="top"><div class="brandline">Token Launch Radar &middot; snapshot ' + esc(D.as_of) + ' &middot; ' + esc(D.model_version) + '</div>' +
+      '<h1 class="h1acct">All ' + D.total_protocols + ' protocols accounted for — <b>' + D.board_size + ' pre-token ranked</b> against <b>' + D.peers_used + ' live comparables</b>, ' + excluded + ' excluded by rule.</h1></header>';
   }
 
   function tabs() {
@@ -73,22 +82,29 @@
   }
 
   function leadView() {
+    var byCat = {};
+    D.screened_by_category.forEach(function (x) { byCat[x.category] = x.count; });
     var screened = D.screened_category + D.screened_product_name + D.screened_exchange_name + D.screened_version;
-    var top = D.rows.slice().sort(function (a, b) { return a.rank - b.rank; }).slice(0, 5);
+    var excluded = D.total_protocols - D.board_size - D.peers_used;
+    var strip = '<p class="evstrip"><b>$' + (D.total_implied / 1e9).toFixed(2) + 'B</b> implied launch value across the ' + D.board_size +
+      ' &middot; excluded ' + excluded + ' = ' + screened + ' screened (CEX ' + (byCat['CEX'] || 0) + ' &middot; liquid staking ' + (byCat['Liquid Staking'] || 0) +
+      ' &middot; bridges ' + ((byCat['Bridge'] || 0) + (byCat['Canonical Bridge'] || 0)) + ' &middot; restaked ' + ((byCat['Liquid Restaking'] || 0) + (byCat['Restaked BTC'] || 0)) +
+      ' &middot; name/version markers ' + (D.screened_product_name + D.screened_version) + ') + ' + (D.tokenised - D.peers_used) + ' already tokenised outside the comp set' +
+      ' &middot; leave-one-out on the ' + D.peers_used + ' comps: median |log error| <b>' + D.validation.loo_model_median_abs_log_err.toFixed(2) + ' vs ' + D.validation.loo_flat_median_abs_log_err.toFixed(2) + '</b> for a flat median</p>';
+    var top = D.rows.slice().sort(function (a, b) { return a.rank - b.rank; }).slice(0, 12);
     var body = top.map(function (r) {
       return '<tr data-slug="' + esc(r.slug) + '"' + (state.sel === r.slug ? ' class="sel"' : '') + '>' +
         '<td class="rank num">' + r.rank + '</td>' +
-        '<td class="proto l"><span class="nm">' + esc(r.name) + '</span>' + (r.watchlist ? star : '') + '<span class="sl">' + esc(r.slug) + '</span></td>' +
+        '<td class="proto l"><span class="nm">' + esc(r.name) + '</span>' + (r.watchlist ? star : '') + '</td>' +
         '<td class="l"><span class="cat">' + esc(r.category || 'Uncategorised') + '</span></td>' +
         '<td class="num">' + usd(r.tvl_usd) + '</td>' +
         '<td class="num imp">' + usd(r.implied_value_usd) + '</td>' +
-        '<td class="num">' + usd(r.implied_floor) + ' – ' + usd(r.implied_ceiling) + '</td></tr>';
+        '<td class="num">' + usd(r.implied_floor) + ' – ' + usd(r.implied_ceiling) + '</td>' +
+        '<td class="num">' + needsCell(r) + '</td></tr>';
     }).join('');
-    return '<div class="wrap"><table class="lead"><thead><tr><th>#</th><th class="l">Protocol</th><th class="l">Category</th><th>TVL</th><th>Implied value</th><th>Range (floor–ceiling)</th></tr></thead><tbody>' + body + '</tbody></table></div>' +
-      '<p class="top5line">Top 5 of ' + D.board_size + ' ranked protocols — the full board is the last screen.</p>' +
-      '<p class="mutline">' + screened + ' screened out · ' + D.tokenised + ' already tokenised · every one of the ' + D.total_protocols + ' accounted for.</p>';
+    return strip + '<div class="wrap"><table class="lead"><thead><tr><th>#</th><th class="l">Protocol</th><th class="l">Category</th><th>TVL</th><th>Implied value</th><th>Range (floor–ceiling)</th><th>Farm @ $5k needs</th></tr></thead><tbody>' + body + '</tbody></table></div>' +
+      '<p class="leadfoot">Top 12 of ' + D.board_size + ' ranked — the full board, filters and every farm plan are one tab over. "Farm @ $5k needs" is the launch FDV, as a multiple of our implied value, at which a $5,000 position breaks even: <span class="needs ng">under 1&times;</span> pays at our own estimate, <span class="needs nr">over 2&times;</span> needs the market to disagree with us. Yield-only; points unpriced.</p>';
   }
-
   function boardView() {
     var cats = [], chains = [], seenC = {}, seenH = {};
     D.rows.forEach(function (r) {
@@ -119,11 +135,12 @@
         '<td class="num">' + r.multiple.toFixed(2) + '&times;</td>' +
         '<td class="num imp">' + usd(r.implied_value_usd) + '</td>' +
         '<td class="num ev">' + usd(r.ev_usd) + '</td>' +
-        '<td class="num">' + (r.break_even_usd === null ? '<span class="benone">none</span>' : usd(r.break_even_usd)) + '</td></tr>';
+        '<td class="num">' + needsCell(r) + '</td></tr>';
     }).join('');
     var screened = D.screened_category + D.screened_product_name + D.screened_exchange_name + D.screened_version;
+    var dist = needsDist();
     return '<h2 class="bandhead">The full board — all ' + D.board_size + ', ranked.</h2>' +
-      '<p class="covstrip"><b>' + D.board_size + ' ranked</b> · ' + screened + ' screened out · ' + D.tokenised + ' already tokenised · ' + D.unaccounted + ' unaccounted — ' + (D.total_protocols - D.unaccounted) + ' of ' + D.total_protocols + ' protocols in the snapshot. <b>' + D.farm_board.finite_be + ' of ' + D.farm_board.rows + '</b> rows carry a finite farm break-even — <b>' + D.farm_board.be_le_5000 + '</b> clear inside a ' + usdFull(5000) + ' bankroll.</p>' +
+      '<p class="covstrip"><b>' + D.board_size + ' ranked</b> · ' + screened + ' screened out · ' + D.tokenised + ' already tokenised · ' + D.unaccounted + ' unaccounted — ' + (D.total_protocols - D.unaccounted) + ' of ' + D.total_protocols + ' protocols in the snapshot. At a $5,000 position, <b>' + dist.g + ' of ' + D.board_size + '</b> rows break even at or below our implied FDV (needs &le;1&times;), <b>' + dist.a + '</b> need 1–2&times;, <b>' + dist.r + '</b> need more — yield-only; points unpriced.</p>' +
       '<div class="toolbar">' +
       '<input id="q" type="search" placeholder="Search name or slug" value="' + esc(state.q) + '">' +
       '<select id="cat">' + opts(cats, state.cat, 'All categories') + '</select>' +
@@ -134,9 +151,40 @@
       '<div class="wrap"><table><thead><tr>' +
       th('rank', '#') + th('name', 'Protocol', 'l') + '<th class="l">Category</th>' +
       th('tvl', 'TVL') + th('mult', 'Mult') +
-      th('imp', 'Implied value') + th('ev', 'EV') + '<th>Break-even</th>' +
+      th('imp', 'Implied value') + th('ev', 'EV') + '<th>Farm @ $5k needs</th>' +
       '</tr></thead><tbody>' + body + '</tbody></table></div>' +
       '<p class="boardfoot">Snapshot ' + esc(D.as_of) + ' · multiples are category geometric medians shrunk to the global median (k = ' + D.shrinkage_k + ') · ranges are the peer band, not a promise.</p>';
+  }
+
+  // The peers that priced this row, named: category peers, or for fallback rows the peers
+  // in the row's TVL band whose median (with the global median) set the multiple.
+  function peerChips(r) {
+    var peers = D.scatter.peers;
+    var fb = r.risk_flags.indexOf('fallback multiple') >= 0;
+    function chip(p) { return '<span class="chip">' + esc(p.name) + ' ' + p.multiple.toFixed(2) + '&times;</span>'; }
+    if (!fb) {
+      var cp = peers.filter(function (p) { return p.category === r.category; })
+        .sort(function (a, b) { return b.tvl_usd - a.tvl_usd; });
+      var shown = cp.slice(0, 12).map(chip).join('') + (cp.length > 12 ? '<span class="chip">+' + (cp.length - 12) + ' more</span>' : '');
+      return '<p class="peerrule">Priced by its category: the multiple is the median market-cap/TVL of the ' + cp.length +
+        ' tokenised ' + esc(r.category || 'uncategorised') + ' peers below, shrunk toward the global median (' + D.global_median.toFixed(3) +
+        '&times;) in log space (k = ' + D.shrinkage_k + '), clamped to [0.03, 1.20].</p><div class="peerchips">' + shown + '</div>';
+    }
+    var bounds = [0, 25e6, 100e6, 500e6, 2e9, Infinity];
+    var bi = 0;
+    while (r.tvl_usd >= bounds[bi + 1]) bi++;
+    var band = D.bands[bi];
+    var bp = peers.filter(function (p) { return p.tvl_usd >= bounds[bi] && p.tvl_usd < bounds[bi + 1]; })
+      .sort(function (a, b) { return b.tvl_usd - a.tvl_usd; });
+    var catPeers = peers.filter(function (p) { return p.category === r.category; });
+    var why = catPeers.length === 0
+      ? esc(r.category || 'This category') + ' has no tokenised peer in the snapshot'
+      : esc(r.category || 'This category') + ' has ' + catPeers.length + ' tokenised peer' + (catPeers.length > 1 ? 's' : '') +
+        ' (' + catPeers.map(function (p) { return esc(p.name) + ' ' + p.multiple.toFixed(2) + '&times; on ' + usd(p.tvl_usd) + ' TVL'; }).join(', ') +
+        ') — a lone peer cannot set a multiple on its own';
+    return '<p class="peerrule">Priced by fallback: ' + why + ', so the multiple is the geometric midpoint of the ' +
+      esc(band.label) + ' band median (' + band.median_multiple.toFixed(3) + '&times;, ' + band.peers + ' peers) and the global median (' +
+      D.global_median.toFixed(3) + '&times;). The band peers:</p><div class="peerchips">' + bp.map(chip).join('') + '</div>';
   }
 
   function detail(r) {
@@ -160,14 +208,15 @@
     var flags = r.risk_flags.length
       ? r.risk_flags.map(function (f) { return '<span class="flag">' + esc(f) + '</span>'; }).join('')
       : '<span class="flag ok">no model flags</span>';
-    var eco = '<h3 class="sec">Farm economics — the break-even, solved</h3><table class="wf">' +
+    var eco = '<h3 class="sec">Farm receipt — the break-even, solved</h3><table class="wf">' +
       '<tr><td class="l">Planned position (sized from TVL, capped at $2,500)</td><td class="num">' + usd(r.farm_cap_usd) + '</td></tr>' +
       '<tr><td class="l">Gas over the ' + r.farm_hold_days + '-day hold (the plan\'s fixed cost)</td><td class="num">' + usd(r.farm_gas_usd) + '</td></tr>' +
       '<tr><td class="l">Expected airdrop rate — (implied / TVL) &times; 10% float &times; launch priority</td><td class="num">' + (r.farm_airdrop_rate * 100).toFixed(2) + '% of position</td></tr>' +
       '<tr><td class="l">Yield forgone over the hold — the same USDC lent at 4%</td><td class="num">' + (r.farm_yield_rate * 100).toFixed(2) + '% of position</td></tr>' +
       (r.break_even_usd !== null
-        ? '<tr class="tot"><td class="l">Break-even position — gas / (airdrop rate &minus; yield rate)</td><td class="num">' + usd(r.break_even_usd) + '</td></tr>'
-        : '<tr class="tot"><td class="l">Break-even position</td><td class="num">none at any size</td></tr>') +
+        ? '<tr><td class="l">Break-even position — gas / (airdrop rate &minus; yield rate)</td><td class="num">' + usd(r.break_even_usd) + '</td></tr>'
+        : '<tr><td class="l">Break-even position at our implied value</td><td class="num">none at any size</td></tr>') +
+      '<tr class="tot"><td class="l">A $5,000 position breaks even if the token launches at</td><td class="num">' + needsCell(r) + ' implied FDV</td></tr>' +
       '</table>' +
       (r.break_even_usd === null
         ? '<p class="mut">The expected airdrop rate is below what the same USDC earns by simply lending it — every extra dollar loses the difference over the hold, before gas. At this bankroll the plan is a paid ticket, not an investment; the board says so here rather than hiding it in the plan\'s prose.</p>'
@@ -177,19 +226,22 @@
     var airC = (r.implied_value_usd / r.tvl_usd) * 0.10 * (r.p_launch / 100);
     var yldC = 0.04 * r.farm_hold_days / 365;
     var verdict = r.break_even_usd === null
-      ? '<div class="verdict bad">Verdict: no break-even at any size — airdrop rate ' + sig3(airC) + ' &lt; yield forgone ' + sig3(yldC) + '. Farm it for the position, not the yield.</div>'
+      ? '<div class="verdict bad">Verdict: no break-even at any size at our implied value — a $5,000 position needs a launch at ' + needsX(r).toFixed(1) + '&times; our implied FDV to pay for itself (airdrop rate ' + sig3(airC) + ' &lt; yield forgone ' + sig3(yldC) + '). Farm it for the position, not the yield.</div>'
       : r.break_even_usd > r.farm_cap_usd
-        ? '<div class="verdict">Verdict: break-even at ' + usdFull(r.break_even_usd) + ' — above the planned ' + usdFull(r.farm_cap_usd) + ' position. Skip at this bankroll, or size up knowingly.</div>'
-        : '<div class="verdict">Verdict: the planned ' + usdFull(r.farm_cap_usd) + ' position is past break-even — it clears at ' + usdFull(r.break_even_usd) + '.</div>';
+        ? '<div class="verdict">Verdict: break-even at ' + usdFull(r.break_even_usd) + ', above the planned ' + usdFull(r.farm_cap_usd) + ' position — a $5,000 position needs ' + needsX(r).toFixed(1) + '&times; our implied FDV. Skip at this bankroll, or size up knowingly.</div>'
+        : '<div class="verdict">Verdict: the planned ' + usdFull(r.farm_cap_usd) + ' position is past break-even (clears at ' + usdFull(r.break_even_usd) + ') — a $5,000 position needs only ' + needsX(r).toFixed(1) + '&times; our implied FDV.</div>';
     function chip(t) { return '<span class="chip">' + t + '</span>'; }
     var cards = '<div class="cards">' +
       '<div class="card"><h4>Step 1 — Season a wallet</h4><p>&ge; 90 days old, real history on &ge; 3 unrelated protocols, funded from an unshared source.</p><div class="chips">' + chip('~$2 gas') + chip('10 min') + '</div></div>' +
       '<div class="card"><h4>Step 2 — Deposit ' + usdFull(r.farm_cap_usd) + ' USDC</h4><p>Into one established ' + esc(r.name) + ' vault on ' + esc(r.chains[0] || 'its first chain') + '; longest-live curator over the newest vault.</p><div class="chips">' + chip(usdFull(r.farm_cap_usd) + ' capital') + chip('~$2 gas') + chip('15 min') + '</div></div>' +
       '<div class="card"><h4>Step 3 — Hold the position</h4><p>Weekly check; add one small interaction per week; do not chase new vaults.</p><div class="chips">' + chip('weekly') + chip('~$2 gas/wk') + '</div></div>' +
       '</div>';
-    var boardctx = '<div class="boardctx"><b>' + D.farm_board.be_within_cap + ' of ' + D.farm_board.rows + '</b> rows break even at the suggested size — the nearest needs <b>' + (D.farm_board.nearest_be_usd / D.farm_board.nearest_cap_usd).toFixed(1) + '&times;</b> (' + esc(D.farm_board.nearest_name) + ': ' + usdFull(D.farm_board.nearest_be_usd) + ' against a ' + usdFull(D.farm_board.nearest_cap_usd) + ' plan). But <b>' + D.farm_board.finite_be + ' of ' + D.farm_board.rows + '</b> rows carry a finite break-even, and <b>' + D.farm_board.be_le_5000 + '</b> clear inside a ' + usdFull(5000) + ' bankroll.</div>';
+    var dist = needsDist();
+    var cheapest = D.rows.slice().sort(function (a, b) { return needsX(a) - needsX(b); })[0];
+    var boardctx = '<div class="boardctx">Board context: at $5,000, <b>' + dist.g + ' of ' + D.board_size + '</b> rows break even at or below our implied FDV, <b>' + dist.a + '</b> need 1–2&times;, <b>' + dist.r + '</b> need more; the median row needs <b>' + dist.median.toFixed(1) + '&times;</b> and the cheapest farm on the board is ' + esc(cheapest.name) + ' at ' + needsX(cheapest).toFixed(1) + '&times;. Yield-only; points unpriced.</div>';
     return '<h2 class="dhead">' + esc(r.name) + (r.watchlist ? star : '') + ' — the farm plan</h2><div class="sub">' + esc(r.category || 'Uncategorised') + ' · TVL ' + usd(r.tvl_usd) + ' · implied ' + usd(r.implied_value_usd) + ' (range ' + usd(r.implied_floor) + '–' + usd(r.implied_ceiling) + ')</div>' +
       verdict + cards + boardctx +
+      '<h3 class="sec">The peers behind the multiple</h3>' + peerChips(r) +
       '<h3 class="sec">How the value is built</h3><table class="wf">' + wf + '</table>' +
       '<h3 class="sec">Model flags</h3><div class="flags">' + flags + '</div>' +
       (r.verify_token ? '<p class="mut">One word of this protocol\'s name is a live token\'s symbol in the same snapshot — the screen cannot prove whether it already trades under that name. Verify before farming.</p>' : '') +
